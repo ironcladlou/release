@@ -350,7 +350,64 @@ tests:
     cluster_profile: hypershift-aws
     env:
       NODEPOOL_N1_VERSION: "5.0"
+      OPENSHIFT_GA_RELEASE_MINOR: "5.0"
       TECH_PREVIEW_NO_UPGRADE: "true"
+    workflow: hypershift-aws-e2e-v2
+- always_run: false
+  as: e2e-v2-aws-hosted-cluster-rollout
+  capabilities:
+  - arm64
+  optional: true
+  steps:
+    cluster_profile: hypershift-aws
+    env:
+      TECH_PREVIEW_NO_UPGRADE: "true"
+    pre:
+    # Bind this job's streams once. Both consumers read the resulting plan file.
+    - as: write-hosted-cluster-rollout-plan
+      commands: |
+        set -eu
+        cat > "${SHARED_DIR}/test-plan.yaml.tmp" <<EOF
+        name: hosted-cluster-rollout
+        platform: aws
+        inputs:
+          releaseImages:
+            hostedReleaseBeforeUpgrade: "${HOSTED_RELEASE_IMAGE_BEFORE_UPGRADE:?}"
+            hostedReleaseAfterUpgrade: "${HOSTED_RELEASE_IMAGE_AFTER_UPGRADE:?}"
+        testMatrix:
+          parallel:
+          - name: hosted-cluster-rollout
+            variant: upgrade
+            labelFilter: hosted-cluster-rollout
+        rolloutScenario:
+          initial:
+            controlPlaneRelease: followsDataPlane
+            dataPlaneRelease: {input: hostedReleaseBeforeUpgrade}
+            nodePoolReleases: {workers: {input: hostedReleaseBeforeUpgrade}}
+          transitions:
+          - name: Upgrade both hosted planes while preserving workers
+            set:
+              dataPlaneRelease: {input: hostedReleaseAfterUpgrade}
+            forceUpgradeToTarget: true
+            expectMachineDeploymentGeneration: 1
+        EOF
+        mv "${SHARED_DIR}/test-plan.yaml.tmp" "${SHARED_DIR}/test-plan.yaml"
+      dependencies:
+      - env: HOSTED_RELEASE_IMAGE_BEFORE_UPGRADE
+        name: release:latest-50
+      - env: HOSTED_RELEASE_IMAGE_AFTER_UPGRADE
+        name: release:latest
+      from: cli
+      resources:
+        requests:
+          cpu: 100m
+          memory: 100Mi
+    - ref: ipi-install-rbac
+    - chain: hypershift-setup-nested-management-cluster
+    - ref: hypershift-install
+    - ref: hypershift-resolve-nodepool-releases
+    - chain: hypershift-aws-create-guests
+    - ref: hypershift-install-hosted-loki
     workflow: hypershift-aws-e2e-v2
 - always_run: false
   as: e2e-v2-aws-registry-overrides

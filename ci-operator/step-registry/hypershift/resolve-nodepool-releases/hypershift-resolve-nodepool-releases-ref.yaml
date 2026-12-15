@@ -8,6 +8,12 @@ ref:
     namespace: test-credentials
   env:
     - default: ""
+      name: OPENSHIFT_GA_RELEASE_MINOR
+      documentation: "When set, publish the available GA payloads from the production fast channel for this OpenShift minor."
+    - default: "amd64"
+      name: OPENSHIFT_GA_RELEASE_ARCHITECTURE
+      documentation: "Architecture of the public GA update graph. Set multi for a multi-architecture payload."
+    - default: ""
       name: NODEPOOL_N1_VERSION
       documentation: "OCP minor version for n-1 NodePool skew test (e.g. 4.22). Resolved via release controller API."
     - default: ""
@@ -32,3 +38,5 @@ ref:
     downstream run-e2e steps. Verifies each resolved image is available in the
     registry before accepting it. Falls back to the nightly stream when CI
     stream images have been garbage-collected.
+    When available, writes the selected minor’s GA catalog to
+    ${SHARED_DIR}/openshift-ga-releases.json for any downstream step.

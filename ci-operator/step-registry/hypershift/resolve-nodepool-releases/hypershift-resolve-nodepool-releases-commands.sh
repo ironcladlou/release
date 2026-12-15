@@ -103,3 +103,29 @@ if [[ ${failures} -gt 0 ]]; then
     echo "ERROR: Failed to resolve ${failures} release image(s)."
     exit 1
 fi
+
+# Optional input for any later step. Only a consumer that needs GA selectors
+# requires the catalog. Preserve the existing CI payload bindings above.
+if [[ -n "${OPENSHIFT_GA_RELEASE_MINOR:-}" ]]; then
+    minor=${OPENSHIFT_GA_RELEASE_MINOR}
+    [[ "${minor}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "Expected an OpenShift major.minor, got ${minor}" >&2; exit 1; }
+    arch=${OPENSHIFT_GA_RELEASE_ARCHITECTURE:-amd64}
+    [[ "${arch}" =~ ^[a-z0-9]+$ ]] || { echo "Invalid GA release architecture: ${arch}" >&2; exit 1; }
+    graph="https://api.openshift.com/api/upgrades_info/v1/graph?arch=${arch}&channel=fast-${minor}"
+    catalog="${SHARED_DIR}/openshift-ga-releases.json"
+    rm -f "${catalog}"
+    tmp=$(mktemp "${catalog}.XXXXXX")
+    trap 'rm -f "${tmp}"' EXIT
+    if curl --fail --silent --show-error --retry 2 --max-time 30 -H 'Accept: application/json' "${graph}" |
+        jq -e --arg minor "${minor}" --arg arch "${arch}" '
+            [.nodes[] | select(.version | startswith($minor + ".") and test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))]
+            | select(length > 0 and all(.[]; (.payload | type == "string" and length > 0)))
+            | {minorVersion: $minor, architecture: $arch,
+               releaseImagesByVersion: (map({key: .version, value: .payload}) | from_entries)}
+        ' > "${tmp}"; then
+        chmod 0644 "${tmp}"
+        mv "${tmp}" "${catalog}"
+    else
+        echo "GA catalog unavailable for fast-${minor} (${arch})" >&2
+    fi
+fi
